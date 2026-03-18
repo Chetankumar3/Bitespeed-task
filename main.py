@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Depends
 from typing import Union
-from sqlalchemy import select, update, or_, and_
+from sqlalchemy import select, update, or_, and_, exists
 from sqlalchemy.orm import Session
 
 import DB_models
@@ -34,15 +34,28 @@ def identify(user: models.User, db: Session = Depends(get_db)):
 
         primaryId = 0
         if not row:
-            newContact = DB_models.contact(**user.model_dump(exclude_unset=True))
-            db.add(newContact)
-            db.flush()
+            alreadyExists = db.execute(
+                select(
+                    and_(
+                        exists().where(DBref.email==user.email),
+                        exists().where(DBref.phoneNumber==user.phoneNumber),
+                    )
+                )
+            ).scalars().first()
 
-            db.execute(
-                update(DBref)
-                .where(DBref.id == newContact.id)
-                .values(linkedId=newContact.id)
-            )
+            newContactId = -1
+            if not alreadyExists:
+                newContact = DB_models.contact(**user.model_dump(exclude_unset=True))
+                db.add(newContact)
+                db.flush()
+
+                db.execute(
+                    update(DBref)
+                    .where(DBref.id == newContact.id)
+                    .values(linkedId=newContact.id)
+                )
+
+                newContactId = newContact.id
 
             conditions = []
             if user.email:
@@ -69,7 +82,7 @@ def identify(user: models.User, db: Session = Depends(get_db)):
 
             db.execute(
                 update(DBref)
-                .where(or_(DBref.linkedId.in_(primaryIds), DBref.id == newContact.id))
+                .where(or_(DBref.linkedId.in_(primaryIds), DBref.id == newContactId))
                 .values(linkedId=primaryId, linkPrecedence="secondary")
             )
             db.execute(

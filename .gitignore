@@ -38,3 +38,5 @@ frontend/dist/
 # ----------------------
 .DS_Store
 Database.db
+
+BitespeedKey.pem
